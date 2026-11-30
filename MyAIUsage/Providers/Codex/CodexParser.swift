@@ -4,6 +4,36 @@ public enum CodexParser {
   private struct Payload: Decodable {
     let rateLimits: QuotaEntry<Bucket>?
     let rateLimitsByLimitId: QuotaEntry<[String: QuotaEntry<Bucket>]>?
+    let rateLimitResetCredits: QuotaEntry<CreditSummary>?
+  }
+
+  private struct CreditSummary: Decodable {
+    let availableCount: Int
+    let credits: QuotaEntry<[QuotaEntry<Credit>]>?
+
+    func normalized(at date: Date) -> ResetCredits? {
+      guard availableCount >= 0 else { return nil }
+      var ids = Set<String>()
+      var expirations: [Date] = []
+      for entry in credits?.value ?? [] {
+        guard let credit = entry.value, credit.status == "available", credit.resetType == "codexRateLimits",
+              !credit.id.isEmpty, ids.insert(credit.id).inserted else { continue }
+        if let timestamp = credit.expiresAt {
+          expirations.append(Date(timeIntervalSince1970: Double(timestamp)))
+        }
+      }
+      return ResetCredits(
+        observedAt: date, hasCompleteDetails: ids.count == availableCount,
+        availableCount: availableCount, expirations: ids.count <= availableCount ? expirations.sorted() : []
+      )
+    }
+  }
+
+  private struct Credit: Decodable {
+    let id: String
+    let resetType: String
+    let status: String
+    let expiresAt: Int64?
   }
 
   private struct Bucket: Decodable {
@@ -22,6 +52,7 @@ public enum CodexParser {
 
   public static func parse(_ data: Data, at date: Date = .now) throws -> UsageSnapshot {
     let payload = try JSONDecoder().decode(Payload.self, from: data)
+    let resetCredits = payload.rateLimitResetCredits?.value?.normalized(at: date)
     var categories: [String: Bucket] = [:]
     var partial = (payload.rateLimits != nil && payload.rateLimits?.value == nil)
       || (payload.rateLimitsByLimitId != nil && payload.rateLimitsByLimitId?.value == nil)
@@ -55,7 +86,7 @@ public enum CodexParser {
         ))
       }
     }
-    guard !limits.isEmpty else { throw ProviderStatus.noLimits }
+    guard !limits.isEmpty || resetCredits != nil else { throw ProviderStatus.noLimits }
     return UsageSnapshot(
       provider: .codex, observedAt: date,
       limits: limits.sorted {
@@ -64,8 +95,9 @@ public enum CodexParser {
         if left != right { return left < right }
         return ($0.window.minutes ?? Int.max, $0.id) < ($1.window.minutes ?? Int.max, $1.id)
       },
-      partial: partial,
-      plan: payload.rateLimits?.value?.planType ?? categories["codex"]?.planType
+      partial: partial || limits.isEmpty,
+      plan: payload.rateLimits?.value?.planType ?? categories["codex"]?.planType,
+      resetCredits: resetCredits
     )
   }
 }

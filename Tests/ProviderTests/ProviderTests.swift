@@ -15,6 +15,50 @@ import Testing
   #expect(throws: ProviderStatus.noLimits) { try CodexParser.parse(Data("{}".utf8)) }
 }
 
+@Test func parsesAvailableCodexResetsAndFindsNextAfterUseOrExpiration() throws {
+  let now = Date(timeIntervalSince1970: 1000)
+  func parse(count: Int, credits: String) throws -> ResetCredits {
+    let json = """
+      {"rateLimits":{"primary":{"usedPercent":20}},"rateLimitResetCredits":{"availableCount":\(count),"credits":\(credits)}}
+      """
+    return try #require(CodexParser.parse(Data(json.utf8), at: now).resetCredits)
+  }
+  let first = #"{"id":"first","status":"available","resetType":"codexRateLimits","expiresAt":1010}"#
+  let next = #"{"id":"next","status":"available","resetType":"codexRateLimits","expiresAt":1100}"#
+  let redeemed = #"{"id":"used","status":"redeemed","resetType":"codexRateLimits","expiresAt":1001}"#
+  let permanent = #"{"id":"permanent","status":"available","resetType":"codexRateLimits","expiresAt":null}"#
+  let original = try parse(count: 3, credits: "[\(next),\(first),\(redeemed),\(permanent),\(first),false]")
+  #expect(original.hasCompleteDetails)
+  #expect(original.observedAt == now)
+  #expect(original.available(at: now) == 3)
+  #expect(original.nextExpiration(after: now) == Date(timeIntervalSince1970: 1010))
+  let afterFirstExpiration = Date(timeIntervalSince1970: 1010)
+  #expect(original.available(at: afterFirstExpiration) == 2)
+  #expect(original.nextExpiration(after: afterFirstExpiration) == Date(timeIntervalSince1970: 1100))
+  let afterUse = try parse(count: 2, credits: "[\(next),\(permanent)]")
+  #expect(afterUse.available(at: now) == 2)
+  #expect(afterUse.nextExpiration(after: now) == Date(timeIntervalSince1970: 1100))
+  #expect(afterUse.nextExpiration(after: Date(timeIntervalSince1970: 1100)) == nil)
+
+  let capped = try parse(count: 2, credits: "[\(next)]")
+  #expect(!capped.hasCompleteDetails)
+  #expect(capped.available(at: now) == 2)
+  #expect(capped.nextExpiration(after: now) == Date(timeIntervalSince1970: 1100))
+  let countOnly = try parse(count: 2, credits: "null")
+  #expect(!countOnly.hasCompleteDetails)
+  #expect(countOnly.nextExpiration(after: now) == nil)
+  #expect(try parse(count: 0, credits: "[]").available(at: now) == 0)
+
+  for extra in ["", #","rateLimitResetCredits":null"#, #","rateLimitResetCredits":false"#] {
+    let json = """
+      {"rateLimits":{"primary":{"usedPercent":20}}\(extra)}
+      """
+    let snapshot = try CodexParser.parse(Data(json.utf8), at: now)
+    #expect(snapshot.resetCredits == nil)
+    #expect(snapshot.limits.first?.remaining == 80)
+  }
+}
+
 @Test func parsesObservedAntigravityEnvelopeWithoutInventingWindows() throws {
   let date = Date(timeIntervalSince1970: 1000)
   let snapshot = try AntigravityParser.parse(Data(contentsOf: fixture("antigravity.json")), modifiedAt: date)

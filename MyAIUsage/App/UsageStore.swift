@@ -55,6 +55,8 @@ final class UsageStore {
   @ObservationIgnored private var epochs: [ProviderID: Int] = [:]
   @ObservationIgnored private var rerun = Set<ProviderID>()
   @ObservationIgnored private var saveTask: Task<Void, Never>?
+  @ObservationIgnored private var resetReminderTask: Task<Void, Never>?
+  @ObservationIgnored private var resetExpiryTask: Task<Void, Never>?
   @ObservationIgnored private var timer: Task<Void, Never>?
   @ObservationIgnored private var fileEvents: Task<Void, Never>?
   @ObservationIgnored private var codexEvents: Task<Void, Never>?
@@ -85,21 +87,27 @@ final class UsageStore {
     configure(.antigravity)
     scheduleCodex()
     await updatePermissions()
-    if settings.notifications { permission = await notifications.authorize() }
+    if settings.notifications {
+      permission = await notifications.authorize()
+      updateResetReminders()
+    }
   }
 
   func shutdown() async {
     timer?.cancel()
+    resetExpiryTask?.cancel()
     fileEvents?.cancel()
     codexEvents?.cancel()
     for task in active.values { task.cancel() }
     if let codex = providers[.codex] as? CodexProvider { await codex.stop() }
     await saveTask?.value
+    await resetReminderTask?.value
   }
 
   func suspend() {
     sleeping = true
     timer?.cancel()
+    resetExpiryTask?.cancel()
   }
 
   func resume() {
@@ -174,12 +182,19 @@ final class UsageStore {
     }
     if old.codexMinutes != settings.codexMinutes || old.codex.enabled != settings.codex.enabled {
       scheduleCodex()
+      scheduleResetExpiry()
     }
     if old.antigravityPath != settings.antigravityPath || old.antigravity.enabled != settings.antigravity.enabled {
       configure(.antigravity, clear: old.antigravityPath != settings.antigravityPath)
     }
     if !old.notifications, settings.notifications {
-      Task { permission = await notifications.authorize() }
+      Task {
+        permission = await notifications.authorize()
+        updateResetReminders()
+      }
+    }
+    if old.notifications != settings.notifications || old.codex.notifications != settings.codex.notifications {
+      updateResetReminders()
     }
   }
 
@@ -192,8 +207,10 @@ final class UsageStore {
     let previous = providers.removeValue(forKey: id)
     if id == .codex {
       codexEvents?.cancel()
+      resetExpiryTask?.cancel()
       codexPushes.removeAll()
       lastCodexRead = nil
+      if clear || !settings.codex.enabled { queueResetReminders(for: nil) }
       if let codex = previous as? CodexProvider { Task { await codex.stop() } }
     } else {
       fileEvents?.cancel()
@@ -244,9 +261,11 @@ final class UsageStore {
     let combined = UsageSnapshot(
       provider: .codex, observedAt: codexPushes.values.map { $0.1 }.max() ?? snapshot.observedAt,
       limits: sortedCodexLimits(unmodified + codexPushes.values.map { $0.0 }),
-      partial: snapshot.partial, plan: snapshot.plan
+      partial: snapshot.partial, plan: snapshot.plan, resetCredits: snapshot.resetCredits
     )
     accept(combined, alertsFrom: alerts)
+    scheduleResetExpiry()
+    updateResetReminders()
   }
 
   private func acceptUpdate(_ update: UsageSnapshot) {
@@ -259,7 +278,7 @@ final class UsageStore {
       provider: .codex, observedAt: update.observedAt,
       limits: sortedCodexLimits(update.limits + other),
       partial: update.partial || (lastCodexRead == nil && !other.isEmpty),
-      plan: update.plan ?? previous?.plan
+      plan: update.plan ?? previous?.plan, resetCredits: previous?.resetCredits
     )
     accept(combined, alertsFrom: update)
   }
@@ -286,6 +305,46 @@ final class UsageStore {
     }
   }
 
+  private func scheduleResetExpiry() {
+    resetExpiryTask?.cancel()
+    let now = Date.now
+    let interval = 60 * Double(min(max(1, settings.codexMinutes), 120))
+    guard !sleeping, lastCodexRead != nil,
+          let expiry = readings[.codex]?.snapshot?.resetCredits?.nextExpiration(after: now),
+          expiry.timeIntervalSince(now) <= interval else { return }
+    resetExpiryTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(expiry.timeIntervalSince(now))) }
+      catch { return }
+      self?.refresh(.codex, queueIfBusy: true)
+    }
+  }
+
+  private func updateResetReminders() {
+    guard settings.notifications, settings.codex.enabled, settings.codex.notifications else {
+      queueResetReminders(for: nil)
+      return
+    }
+    guard lastCodexRead != nil else { return }
+    let now = Date.now
+    let credits = readings[.codex]?.snapshot?.resetCredits
+    guard let credits else {
+      queueResetReminders(for: nil)
+      return
+    }
+    guard now.timeIntervalSince(credits.observedAt) < maxAge(.codex) else { return }
+    queueResetReminders(for: credits.nextExpiration(after: now))
+  }
+
+  private func queueResetReminders(for expiration: Date?) {
+    let previous = resetReminderTask
+    previous?.cancel()
+    resetReminderTask = Task { [notifications] in
+      await previous?.value
+      guard !Task.isCancelled else { return }
+      await notifications.scheduleResetReminders(for: expiration)
+    }
+  }
+
   func maxAge(_ id: ProviderID) -> TimeInterval {
     if id == .antigravity { return 60 * Double(min(max(settings.staleMinutes, 1), 1440)) }
     return 120 * Double(min(max(settings.codexMinutes, 1), 120))
@@ -306,6 +365,7 @@ final class UsageStore {
   func updatePermissions() async {
     permission = await notifications.permission()
     loginStatus = SMAppService.mainApp.status
+    if ready { updateResetReminders() }
   }
 
   func testNotification() async {
@@ -318,6 +378,7 @@ final class UsageStore {
       testMessage = "O macOS não aceitou a notificação de teste."
     }
     permission = await notifications.permission()
+    updateResetReminders()
   }
 
   func setLogin(_ enabled: Bool) {

@@ -95,7 +95,9 @@ struct Dashboard: View {
         ForEach(snapshot.limits) { limit in
           row(limit, provider: provider.id, now: now)
         }
-        if provider.id == .antigravity {
+        if provider.id == .codex {
+          resetCredits(snapshot.resetCredits, now: now)
+        } else if provider.id == .antigravity {
           Text("Arquivo de \(UsageFormatting.date(snapshot.observedAt))")
             .font(.caption2).foregroundStyle(.secondary)
         }
@@ -120,6 +122,34 @@ struct Dashboard: View {
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 14)
+  }
+
+  private func resetCredits(_ credits: ResetCredits?, now: Date) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      HStack(alignment: .firstTextBaseline) {
+        Text("Resets gratuitos").font(.subheadline)
+        Spacer()
+        Text(credits.map { String($0.available(at: now)) } ?? "—")
+          .font(.subheadline.weight(.semibold)).monospacedDigit()
+          .accessibilityLabel(credits.map { "\($0.available(at: now)) disponíveis" } ?? "Saldo indisponível")
+      }
+      if let credits, credits.available(at: now) > 0 {
+        Text(resetExpiration(credits, now: now))
+          .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+      } else if credits == nil {
+        Text("Saldo indisponível").font(.caption2).foregroundStyle(.secondary)
+          .accessibilityHidden(true)
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private func resetExpiration(_ credits: ResetCredits, now: Date) -> String {
+    if let expiry = credits.nextExpiration(after: now) {
+      let label = credits.hasCompleteDetails ? "Próximo vencimento" : "Vencimento informado mais próximo"
+      return "\(label) · \(UsageFormatting.date(expiry))"
+    }
+    return credits.hasCompleteDetails ? "Sem vencimento informado" : "Vencimento indisponível"
   }
 
   private func row(_ limit: UsageLimit, provider: ProviderID, now: Date) -> some View {

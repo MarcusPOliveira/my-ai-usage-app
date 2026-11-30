@@ -55,6 +55,50 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
+  func scheduleResetReminders(for expiration: Date?) async {
+    let pending = await center.pendingNotificationRequests().map(\.identifier)
+    guard !Task.isCancelled else { return }
+
+    let now = Date.now
+    let reminders = ResetReminder.allCases.compactMap { reminder in
+      expiration.flatMap { expiry in
+        reminder.scheduledDate(for: expiry, after: now).map {
+          (id: reminder.identifier(for: expiry), date: $0, minutes: reminder.rawValue)
+        }
+      }
+    }
+    let ids = Set(reminders.map(\.id))
+    let outdated = pending.filter { $0.hasPrefix(ResetReminder.identifierPrefix) && !ids.contains($0) }
+    if !outdated.isEmpty { center.removePendingNotificationRequests(withIdentifiers: outdated) }
+    let unscheduled = reminders.filter { !pending.contains($0.id) }
+    guard !unscheduled.isEmpty else { return }
+    let status = await permission()
+    guard status == .authorized || status == .provisional else { return }
+
+    var calendar = Calendar(identifier: .gregorian)
+    let utc = TimeZone(secondsFromGMT: 0)!
+    calendar.timeZone = utc
+    for reminder in unscheduled {
+      guard !Task.isCancelled else { return }
+      guard reminder.date > .now else { continue }
+      var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: reminder.date)
+      components.calendar = calendar
+      components.timeZone = utc
+      let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+      let content = UNMutableNotificationContent()
+      content.title = "Codex · Reset gratuito a vencer"
+      let lead = reminder.minutes >= 60 ? "\(reminder.minutes / 60) h" : "\(reminder.minutes) min"
+      content.body = "Seu próximo reset gratuito expira em \(lead)."
+      content.sound = .default
+      do {
+        try await center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger))
+        logger.debug("Lembrete de reset agendado com \(reminder.minutes, privacy: .public) min de antecedência")
+      } catch {
+        logger.error("Falha ao agendar lembrete de reset do Codex")
+      }
+    }
+  }
+
   func test() async throws {
     let status = await authorize()
     guard status == .authorized || status == .provisional else { throw TestError.denied }

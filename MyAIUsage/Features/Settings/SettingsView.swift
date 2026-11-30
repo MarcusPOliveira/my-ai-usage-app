@@ -114,7 +114,7 @@ struct SettingsView: View {
 
   private var alerts: some View {
     Group {
-      Section("Alertas de consumo") {
+      Section("Alertas") {
         Toggle("Habilitar notificações", isOn: $store.settings.notifications)
         Toggle("Codex", isOn: $store.settings.codex.notifications).disabled(!store.settings.notifications)
         Toggle("Antigravity", isOn: $store.settings.antigravity.notifications).disabled(!store.settings.notifications)
@@ -132,6 +132,8 @@ struct SettingsView: View {
           }
           .toggleStyle(.checkbox).disabled(!store.settings.notifications)
         }
+        Text("O Codex também avisa 24 h, 8 h, 1 h e 10 min antes de vencer o próximo reset gratuito.")
+          .font(.caption).foregroundStyle(.secondary)
       }
       Section("Permissão do macOS") {
         LabeledContent("Permissão", value: permissionLabel)

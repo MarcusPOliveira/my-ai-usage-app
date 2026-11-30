@@ -14,6 +14,22 @@ import Testing
   #expect(UsageFormatting.countdown(to: now.addingTimeInterval(1), from: now) == "1min")
 }
 
+@Test func calculatesResetReminderDatesAndStableIdentifiers() {
+  let expiry = Date(timeIntervalSince1970: 100_000)
+  let start = expiry.addingTimeInterval(-90_000)
+  let reminders = ResetReminder.allCases
+  let dates = reminders.compactMap { $0.scheduledDate(for: expiry, after: start) }
+  #expect(dates.map { expiry.timeIntervalSince($0) } == [86_400, 28_800, 3600, 600])
+  let atOneHour = expiry.addingTimeInterval(-3600)
+  #expect(reminders.compactMap { $0.scheduledDate(for: expiry, after: atOneHour) }
+    == [expiry.addingTimeInterval(-600)])
+  let ids = reminders.map { $0.identifier(for: expiry) }
+  #expect(Set(ids).count == 4)
+  #expect(ids == reminders.map { $0.identifier(for: expiry) })
+  let next = expiry.addingTimeInterval(600)
+  #expect(Set(ids).isDisjoint(with: reminders.map { $0.identifier(for: next) }))
+}
+
 @Test func preferencesRoundTrip() throws {
   let suite = "myaiusage.test.\(UUID())"
   let defaults = try #require(UserDefaults(suiteName: suite))

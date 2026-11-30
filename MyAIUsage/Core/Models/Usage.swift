@@ -37,22 +37,55 @@ public struct UsageLimit: Codable, Equatable, Identifiable, Sendable {
   public var used: Double { 100 - remaining }
 }
 
+public struct ResetCredits: Codable, Equatable, Sendable {
+  public let observedAt: Date
+  public let hasCompleteDetails: Bool
+  let availableCount: Int
+  let expirations: [Date]
+
+  public func available(at now: Date) -> Int {
+    max(0, availableCount - expirations.filter { $0 <= now }.count)
+  }
+
+  public func nextExpiration(after now: Date) -> Date? {
+    guard available(at: now) > 0 else { return nil }
+    return expirations.filter { $0 > now }.min()
+  }
+}
+
+public enum ResetReminder: Int, CaseIterable, Sendable {
+  case oneDay = 1440, eightHours = 480, oneHour = 60, tenMinutes = 10
+
+  public static let identifierPrefix = "codex.reset-expiration."
+
+  public func identifier(for expiration: Date) -> String {
+    "\(Self.identifierPrefix)\(expiration.timeIntervalSince1970).\(rawValue)"
+  }
+
+  public func scheduledDate(for expiration: Date, after now: Date) -> Date? {
+    let date = expiration.addingTimeInterval(-60 * Double(rawValue))
+    return date > now ? date : nil
+  }
+}
+
 public struct UsageSnapshot: Codable, Equatable, Sendable {
   public let provider: ProviderID
   public let observedAt: Date
   public let limits: [UsageLimit]
   public let partial: Bool
   public let plan: String?
+  public let resetCredits: ResetCredits?
 
   public init(
     provider: ProviderID, observedAt: Date, limits: [UsageLimit], partial: Bool = false,
-    plan: String? = nil
+    plan: String? = nil, resetCredits: ResetCredits? = nil
   ) {
     self.provider = provider
     self.observedAt = observedAt
     self.limits = limits
     self.partial = partial
     self.plan = plan
+    self.resetCredits = resetCredits
   }
 
   public func isStale(at now: Date, after interval: TimeInterval) -> Bool {

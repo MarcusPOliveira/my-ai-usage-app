@@ -38,6 +38,8 @@ O app inicia o `codex app-server` instalado no Mac e usa o protocolo JSON-RPC of
 
 A atualização ocorre na abertura, a cada cinco minutos por padrão, após o repouso e pelo botão circular do painel. Configure o intervalo em **Configurações › Provedores**. O app reúne requisições simultâneas e reconecta após perda do transporte.
 
+**Resets gratuitos** mostra o saldo promocional e a data e hora locais do próximo vencimento. O saldo vem de `rateLimitResetCredits` e os vencimentos vêm dos créditos disponíveis em `credits`. Quando o Codex só envia a quantidade ou limita a lista, o painel indica a disponibilidade dos detalhes. Depois de usar um reset no Codex, clique em atualizar para refletir o novo saldo imediatamente ou aguarde a próxima consulta automática. [Como funcionam os resets no Codex](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)
+
 Se o app pedir autenticação, execute no Terminal e depois atualize o painel.
 
     codex login
@@ -83,6 +85,8 @@ O parser usa os grupos, IDs, frações e prazos presentes em `command.data.group
 ## Notificações
 
 Abra **Configurações › Notificações** e ative os alertas. Autorize o envio no aviso do macOS. É possível selecionar os provedores e os patamares de 25%, 10%, 5% e 0% restante. Use **Enviar notificação de teste** para testar a entrega. O app guarda os cruzamentos já avisados e escolhe o patamar mais crítico quando a mesma cota cruza vários de uma vez. Uma renovação confirmada pelos dados reabilita os alertas. Snapshots antigos e janelas com renovação vencida ficam fora da avaliação.
+
+Com as notificações do Codex habilitadas, o macOS agenda lembretes locais para 24 h, 8 h, 1 h e 10 min antes do próximo vencimento informado. O app agenda os horários que ainda estão por vir e substitui os lembretes pendentes quando uma consulta confirma outro vencimento. Se você usar um reset com o app fechado, os lembretes já agendados continuam usando o último saldo confirmado até a próxima leitura.
 
 Se o aviso tiver sido negado, abra **Ajustes do Sistema › Notificações › My AI Usage**, habilite as notificações e selecione **Banners** ou **Alertas**. Verifique o modo Foco se o sistema aceitar o envio sem exibir um banner. Uma recompilação ad hoc pode mudar a identidade reconhecida pelo macOS. Se isso ocorrer, abra a versão de `~/Applications` e verifique ou autorize novamente a permissão. As notificações são locais, via UserNotifications. [Permissões de notificações da Apple](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications)
 

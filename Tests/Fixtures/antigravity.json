@@ -1,0 +1,26 @@
+{
+  "status": "SUCCESS",
+  "conversation_id": "",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini",
+          "buckets": [
+            {"id": "gemini-5h", "name": "5-hour", "window": "5h", "remaining_fraction": 0.72, "reset_time": "2030-01-01T12:00:00.123Z"},
+            {"id": "gemini-weekly", "name": "Weekly", "window": "weekly", "remaining_fraction": 0.515, "reset_time": "2030-01-02T12:00:00Z"}
+          ]
+        },
+        {
+          "name": "Claude / GPT",
+          "buckets": [
+            {"id": "3p-weekly", "name": "Weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "2030-01-02T12:00:00Z"},
+            {"id": "disabled", "disabled": true, "window": "5h"},
+            {"id": "custom", "name": "Outra janela", "window": "custom", "remaining_fraction": 0.15}
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+.build/
+build/
+DerivedData/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+
+# Capturas de uso real, exportações locais e credenciais
+/docs/screenshots/
+.agy-usage*
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
